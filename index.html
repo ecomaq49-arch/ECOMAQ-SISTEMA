@@ -78,9 +78,14 @@
           <i class="fa-solid fa-hard-drive"></i> <span>Modo Local</span>
         </div>
         <div class="sidebar-actions">
+          <button id="btnImportJson" class="btn-ghost" title="Importar datos o respaldo JSON">
+            <i class="fa-solid fa-upload"></i> Importar
+          </button>
           <button id="btnBackupJson" class="btn-ghost" title="Descargar respaldo JSON">
             <i class="fa-solid fa-download"></i> Respaldo
           </button>
+        </div>
+        <div class="sidebar-actions" style="margin-top:6px;">
           <button id="btnLogout" class="btn-ghost hidden" title="Cerrar sesión">
             <i class="fa-solid fa-right-from-bracket"></i> Salir
           </button>
@@ -98,6 +103,9 @@
           <h2 id="viewTitle">Dashboard Financiero</h2>
         </div>
         <div class="topbar-right">
+          <label class="toggle-all-months" title="Mostrar todos los meses en la tabla de Ingresos y Egresos">
+            <input type="checkbox" id="chkAllMonths" /> <span>Todos</span>
+          </label>
           <label for="globalMonthFilter" class="sr-only">Mes</label>
           <input type="month" id="globalMonthFilter" class="month-input" />
           <button id="btnQuickAdd" class="btn btn-primary">
@@ -113,9 +121,14 @@
           <div class="kpi-grid">
             <div class="kpi-card">
               <div class="kpi-icon green"><i class="fa-solid fa-landmark"></i></div>
-              <div>
+              <div style="flex:1;min-width:0;">
                 <span class="kpi-label">Saldo Acumulado Total</span>
-                <strong id="kpiSaldoTotal" class="kpi-value">Gs. 0</strong>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <strong id="kpiSaldoTotal" class="kpi-value">Gs. 0</strong>
+                  <button id="btnAjustarSaldo" class="icon-btn" title="Calibrar con saldo real de banco/caja" style="font-size:0.9rem;color:var(--green-primary);">
+                    <i class="fa-solid fa-pen-to-square"></i>
+                  </button>
+                </div>
               </div>
             </div>
             <div class="kpi-card">
@@ -198,6 +211,7 @@
                   <option value="Materiales de Obra">Materiales de Obra</option>
                   <option value="Reembolso Caja Chica">Reembolso Caja Chica</option>
                   <option value="Gastos Administrativos">Gastos Administrativos</option>
+                  <option value="Saldo Inicial / Apertura">Saldo Inicial / Apertura</option>
                 </select>
                 <input type="search" id="filterSearch" placeholder="Buscar cliente, obra o factura..." />
                 <button id="btnExportCsv" class="btn btn-outline-dark">
@@ -477,6 +491,7 @@ A la finalización del trabajo, previa conformidad del cliente: 50%</textarea>
               <option value="Materiales de Obra">Materiales de Obra</option>
               <option value="Reembolso Caja Chica">Reembolso Caja Chica</option>
               <option value="Gastos Administrativos">Gastos Administrativos</option>
+                  <option value="Saldo Inicial / Apertura">Saldo Inicial / Apertura</option>
             </select>
           </div>
         </div>
@@ -593,6 +608,61 @@ A la finalización del trabajo, previa conformidad del cliente: 50%</textarea>
         <div class="modal-footer">
           <button type="button" class="btn btn-outline-dark close-modal" data-close="modalCaja">Cancelar</button>
           <button type="submit" class="btn btn-primary">Guardar Ticket</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: IMPORTAR DATOS JSON -->
+  <div id="modalImport" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Importar Datos Reales / Respaldo JSON</h3>
+        <button class="icon-btn close-modal" data-close="modalImport">&times;</button>
+      </div>
+      <form id="formImport">
+        <div class="form-group">
+          <label for="importFileInput">Seleccioná el archivo <code>.json</code> (ej. <code>ecomaq-import-historico-2024-2026.json</code> o <code>ecomaq-import-2026-completo.json</code>)</label>
+          <input type="file" id="importFileInput" accept=".json,application/json" required />
+        </div>
+
+        <div id="importPreviewBox" class="import-preview hidden"></div>
+
+        <div class="form-group">
+          <label>Modo de importación</label>
+          <div class="radio-stack">
+            <label class="radio-option">
+              <input type="radio" name="importMode" value="merge" checked />
+              <div>
+                <strong>Agregar sin duplicar (Recomendado)</strong>
+                <small>Conserva lo que ya tenés en la nube e ignora registros repetidos.</small>
+              </div>
+            </label>
+            <label class="radio-option">
+              <input type="radio" name="importMode" value="replace" />
+              <div>
+                <strong>Reemplazar todo</strong>
+                <small>Borra todos los datos actuales (pruebas/demo) antes de cargar este archivo.</small>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="importSaldoReal">Saldo real actual en Banco / Caja hoy (Gs.) — <em>Opcional</em></label>
+          <input type="number" id="importSaldoReal" step="1" placeholder="Ej.: 78347440 (dejá vacío si no querés ajustar ahora)" />
+          <small style="display:block;margin-top:4px;color:var(--text-light);font-size:0.78rem;">
+            Si lo completás, se creará automáticamente un movimiento de <strong>Saldo Inicial / Apertura</strong> para que el Saldo Total coincida exacto con tu banco (no afecta ventas ni IVA 10%).
+          </small>
+        </div>
+
+        <div id="importStatus" class="import-status hidden"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-dark close-modal" data-close="modalImport">Cancelar</button>
+          <button type="submit" id="btnConfirmImport" class="btn btn-primary" disabled>
+            <i class="fa-solid fa-cloud-arrow-up"></i> Importar a Firebase
+          </button>
         </div>
       </form>
     </div>

@@ -13,7 +13,8 @@ import {
   addDoc,
   updateDoc,
   deleteDoc,
-  doc
+  doc,
+  writeBatch
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // =========================================================================
@@ -30,6 +31,8 @@ if (USE_CLOUD) {
 }
 
 const STORAGE_KEY = "ecomaq_admin_finanzas_v1";
+const SALDO_INICIAL_CAT = "Saldo Inicial / Apertura";
+let pendingImportPayload = null;
 
 const state = {
   movimientos: [],
@@ -333,6 +336,7 @@ function renderDashboard() {
   state.movimientos.forEach(m => {
     const monto = Number(m.monto) || 0;
     saldoTotal += m.tipo === "ingreso" ? monto : -monto;
+    if (m.categoria === SALDO_INICIAL_CAT) return;
     if ((m.fecha || "").startsWith(ym)) {
       if (m.tipo === "ingreso") ingresosMes += monto;
       else egresosMes += monto;
@@ -415,12 +419,12 @@ function renderCharts(selectedYm) {
 
   const ingSeries = months.map(m =>
     state.movimientos
-      .filter(x => x.tipo === "ingreso" && (x.fecha || "").startsWith(m))
+      .filter(x => x.tipo === "ingreso" && x.categoria !== SALDO_INICIAL_CAT && (x.fecha || "").startsWith(m))
       .reduce((s, x) => s + Number(x.monto || 0), 0)
   );
   const egrSeries = months.map(m =>
     state.movimientos
-      .filter(x => x.tipo === "egreso" && (x.fecha || "").startsWith(m))
+      .filter(x => x.tipo === "egreso" && x.categoria !== SALDO_INICIAL_CAT && (x.fecha || "").startsWith(m))
       .reduce((s, x) => s + Number(x.monto || 0), 0)
   );
 
@@ -444,7 +448,7 @@ function renderCharts(selectedYm) {
   // Egresos del mes por categoría
   const catMap = {};
   state.movimientos
-    .filter(x => x.tipo === "egreso" && (x.fecha || "").startsWith(selectedYm))
+    .filter(x => x.tipo === "egreso" && x.categoria !== SALDO_INICIAL_CAT && (x.fecha || "").startsWith(selectedYm))
     .forEach(x => {
       catMap[x.categoria] = (catMap[x.categoria] || 0) + Number(x.monto || 0);
     });
@@ -473,7 +477,8 @@ function renderCharts(selectedYm) {
 }
 
 function getFilteredMovimientos() {
-  const ym = getSelectedMonth();
+  const showAll = document.getElementById("chkAllMonths")?.checked;
+  const ym = showAll ? "" : getSelectedMonth();
   const tipo = document.getElementById("filterTipo").value;
   const cat = document.getElementById("filterCategoria").value;
   const q = document.getElementById("filterSearch").value.trim().toLowerCase();
@@ -503,7 +508,7 @@ function renderMovimientos() {
 
   tbody.innerHTML = rows.map(m => {
     const monto = Number(m.monto) || 0;
-    const iva = Math.round(monto / 11);
+    const iva = m.categoria === SALDO_INICIAL_CAT ? 0 : Math.round(monto / 11);
     return `
       <tr>
         <td>${escapeHtml(m.fecha)}</td>
@@ -514,7 +519,7 @@ function renderMovimientos() {
         <td>${escapeHtml(m.medio || "-")}</td>
         <td class="num text-green">${m.tipo === "ingreso" ? formatGs(monto) : "-"}</td>
         <td class="num text-red">${m.tipo === "egreso" ? formatGs(monto) : "-"}</td>
-        <td class="num">${formatGs(iva)}</td>
+        <td class="num">${m.categoria === SALDO_INICIAL_CAT ? "-" : formatGs(iva)}</td>
         <td class="num">
           <button class="icon-btn text-red" data-del-mov="${m.id}" title="Eliminar">
             <i class="fa-solid fa-trash"></i>
@@ -534,7 +539,14 @@ function renderContratos() {
     return;
   }
 
-  container.innerHTML = state.contratos.map(c => {
+  const sortedContratos = [...state.contratos].sort((a, b) => {
+    const pendA = (a.cuotas || []).some(q => !q.pagado) ? 0 : 1;
+    const pendB = (b.cuotas || []).some(q => !q.pagado) ? 0 : 1;
+    if (pendA !== pendB) return pendA - pendB;
+    return (b.montoTotal || 0) - (a.montoTotal || 0);
+  });
+
+  container.innerHTML = sortedContratos.map(c => {
     const cobrado = (c.cuotas || []).filter(q => q.pagado).reduce((s, q) => s + Number(q.monto || 0), 0);
     const pct = c.montoTotal > 0 ? Math.min(100, Math.round((cobrado / c.montoTotal) * 100)) : 0;
 
@@ -572,7 +584,7 @@ function renderContratos() {
                 const badgeText = q.pagado ? "PAGADO" : overdue ? "VENCIDA" : "PENDIENTE";
                 return `
                   <tr>
-                    <td><strong>${escapeHtml(q.concepto)}</strong></td>
+                    <td><strong>${escapeHtml(q.concepto)}</strong>${q.nota ? `<span class="cuota-note">${escapeHtml(q.nota)}</span>` : ""}</td>
                     <td>${escapeHtml(q.fechaVenc || "-")}</td>
                     <td>${escapeHtml(q.factura || "-")}</td>
                     <td>${escapeHtml(q.fechaPago || "-")}</td>
@@ -642,6 +654,7 @@ function renderRentabilidad() {
   };
 
   state.movimientos.forEach(m => {
+    if (m.categoria === SALDO_INICIAL_CAT) return;
     const o = ensure(m.obra);
     if (m.tipo === "ingreso") o.ingresos += Number(m.monto || 0);
     else o.egresos += Number(m.monto || 0);
@@ -762,6 +775,218 @@ function downloadJsonBackup() {
 // =========================================================================
 // EVENTOS E INICIALIZACIÓN
 // =========================================================================
+
+// =========================================================================
+// IMPORTACIÓN JSON Y CALIBRACIÓN DE SALDO REAL
+// =========================================================================
+function getMovKey(m) {
+  return `${m.fecha || ""}|${m.tipo || ""}|${Number(m.monto) || 0}|${(m.factura || "").trim()}|${(m.tercero || "").trim().toLowerCase()}|${(m.concepto || "").trim().toLowerCase()}`;
+}
+
+function getContratoKey(c) {
+  return `${(c.cliente || "").trim().toLowerCase()}|${(c.obra || "").trim().toLowerCase()}|${Number(c.montoTotal) || 0}`;
+}
+
+function getCajaKey(x) {
+  return `${x.fecha || ""}|${(x.responsable || "").trim().toLowerCase()}|${Number(x.monto) || 0}|${(x.factura || "").trim()}`;
+}
+
+async function setSaldoRealActual(targetSaldo) {
+  // Calcula saldo actual excluyendo ajustes previos de saldo inicial
+  const baseSaldo = state.movimientos
+    .filter(m => m.categoria !== SALDO_INICIAL_CAT)
+    .reduce((s, m) => s + (m.tipo === "ingreso" ? Number(m.monto || 0) : -Number(m.monto || 0)), 0);
+
+  // Elimina ajustes anteriores de Saldo Inicial / Apertura para evitar acumular ajustes
+  const oldAdjusts = state.movimientos.filter(m => m.categoria === SALDO_INICIAL_CAT);
+  for (const adj of oldAdjusts) {
+    await removeItem("movimientos", adj.id);
+  }
+
+  const delta = Math.round(targetSaldo - baseSaldo);
+  if (delta === 0) return;
+
+  await createItem("movimientos", {
+    tipo: delta > 0 ? "ingreso" : "egreso",
+    fecha: getTodayISO(),
+    factura: "AJUSTE-APERTURA",
+    medio: "Transferencia ueno bank",
+    tercero: "Saldo Inicial Real",
+    categoria: SALDO_INICIAL_CAT,
+    obra: "Ajuste Bancario / Apertura",
+    monto: Math.abs(delta),
+    concepto: `Calibración de saldo real al ${getTodayISO()} (Objetivo: ${formatGs(targetSaldo)})`
+  });
+}
+
+function setImportStatus(msg, cls = "") {
+  const el = document.getElementById("importStatus");
+  el.textContent = msg;
+  el.className = "import-status" + (cls ? ` ${cls}` : "");
+  el.classList.remove("hidden");
+}
+
+async function commitDeleteInBatches(colName, items, onProgress) {
+  if (!USE_CLOUD) {
+    state[colName] = [];
+    saveLocal();
+    return;
+  }
+  const CHUNK = 400;
+  for (let i = 0; i < items.length; i += CHUNK) {
+    const slice = items.slice(i, i + CHUNK);
+    const batch = writeBatch(db);
+    for (const item of slice) {
+      batch.delete(doc(db, colName, item.id));
+    }
+    await batch.commit();
+    const deletedIds = new Set(slice.map(x => x.id));
+    state[colName] = state[colName].filter(x => !deletedIds.has(x.id));
+    if (onProgress) onProgress(Math.min(i + slice.length, items.length), items.length);
+  }
+}
+
+async function commitInsertInBatches(colName, records, onProgress) {
+  if (!records.length) return;
+  if (!USE_CLOUD) {
+    for (const clean of records) {
+      state[colName].push({
+        ...clean,
+        id: `${colName}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`
+      });
+    }
+    saveLocal();
+    if (onProgress) onProgress(records.length, records.length);
+    return;
+  }
+  const CHUNK = 400;
+  for (let i = 0; i < records.length; i += CHUNK) {
+    const slice = records.slice(i, i + CHUNK);
+    const batch = writeBatch(db);
+    const added = [];
+    for (const clean of slice) {
+      const ref = doc(collection(db, colName));
+      batch.set(ref, clean);
+      added.push({ ...clean, id: ref.id });
+    }
+    await batch.commit();
+    state[colName].push(...added);
+    if (onProgress) onProgress(Math.min(i + slice.length, records.length), records.length);
+  }
+}
+
+async function runJsonImport(payload, mode, saldoRealStr) {
+  const movs = Array.isArray(payload.movimientos) ? payload.movimientos : [];
+  const conts = Array.isArray(payload.contratos) ? payload.contratos : [];
+  const cajas = Array.isArray(payload.cajaChica) ? payload.cajaChica : [];
+
+  const btn = document.getElementById("btnConfirmImport");
+  btn.disabled = true;
+
+  try {
+    if (mode === "replace") {
+      if (state.movimientos.length) {
+        setImportStatus(`Limpiando movimientos anteriores (0/${state.movimientos.length})...`);
+        await commitDeleteInBatches("movimientos", [...state.movimientos], (d, t) =>
+          setImportStatus(`Limpiando movimientos anteriores (${d}/${t})...`)
+        );
+      }
+      if (state.contratos.length) {
+        setImportStatus("Limpiando contratos anteriores...");
+        await commitDeleteInBatches("contratos", [...state.contratos]);
+      }
+      if (state.cajaChica.length) {
+        setImportStatus("Limpiando caja chica anterior...");
+        await commitDeleteInBatches("cajaChica", [...state.cajaChica]);
+      }
+    }
+
+    const existingMovKeys = new Set(state.movimientos.map(getMovKey));
+    const existingContKeys = new Set(state.contratos.map(getContratoKey));
+    const existingCajaKeys = new Set(state.cajaChica.map(getCajaKey));
+
+    const toInsertMov = [];
+    const toInsertCont = [];
+    const toInsertCaja = [];
+    let skipped = 0;
+
+    for (const raw of movs) {
+      const clean = { ...raw };
+      delete clean.id;
+      const key = getMovKey(clean);
+      if (mode === "merge" && existingMovKeys.has(key)) {
+        skipped++;
+      } else {
+        toInsertMov.push(clean);
+        existingMovKeys.add(key);
+      }
+    }
+
+    for (const raw of conts) {
+      const clean = { ...raw };
+      delete clean.id;
+      const key = getContratoKey(clean);
+      if (mode === "merge" && existingContKeys.has(key)) {
+        skipped++;
+      } else {
+        toInsertCont.push(clean);
+        existingContKeys.add(key);
+      }
+    }
+
+    for (const raw of cajas) {
+      const clean = { ...raw };
+      delete clean.id;
+      const key = getCajaKey(clean);
+      if (mode === "merge" && existingCajaKeys.has(key)) {
+        skipped++;
+      } else {
+        toInsertCaja.push(clean);
+        existingCajaKeys.add(key);
+      }
+    }
+
+    const totalNew = toInsertMov.length + toInsertCont.length + toInsertCaja.length;
+    let doneTotal = 0;
+
+    await commitInsertInBatches("movimientos", toInsertMov, (d) => {
+      setImportStatus(`Subiendo movimientos por lotes rápidos (${doneTotal + d}/${totalNew})...`);
+    });
+    doneTotal += toInsertMov.length;
+
+    await commitInsertInBatches("contratos", toInsertCont, (d) => {
+      setImportStatus(`Subiendo contratos (${doneTotal + d}/${totalNew})...`);
+    });
+    doneTotal += toInsertCont.length;
+
+    await commitInsertInBatches("cajaChica", toInsertCaja, (d) => {
+      setImportStatus(`Subiendo caja chica (${doneTotal + d}/${totalNew})...`);
+    });
+    doneTotal += toInsertCaja.length;
+
+    if (saldoRealStr !== "") {
+      const targetSaldo = Number(saldoRealStr);
+      if (!Number.isNaN(targetSaldo)) {
+        setImportStatus("Calibrando Saldo Inicial Real...");
+        await setSaldoRealActual(targetSaldo);
+      }
+    }
+
+    renderAll();
+    setImportStatus(
+      `Listo: +${toInsertMov.length} movimientos, +${toInsertCont.length} contratos, +${toInsertCaja.length} tickets de caja chica` +
+      (skipped > 0 ? ` (${skipped} omitidos por duplicado).` : "."),
+      "ok"
+    );
+    document.getElementById("importFileInput").value = "";
+    pendingImportPayload = null;
+  } catch (err) {
+    console.error("Error en importación:", err);
+    setImportStatus(`Error al importar: ${err.message || err}. Revisá las reglas de Firestore o tu conexión.`, "err");
+    btn.disabled = false;
+  }
+}
+
 function bindEvents() {
   // Navegación lateral
   const titles = {
@@ -956,7 +1181,7 @@ function bindEvents() {
       const contrato = state.contratos.find(c => c.id === contratoId);
       if (!contrato) return;
       const cuota = contrato.cuotas[idx];
-      const factura = prompt(`Ingresá el Nro. de Factura para "${cuota.concepto}" (${formatGs(cuota.monto)}):`, "001-001-0000");
+      const factura = prompt(`Ingresá el Nro. de Factura para "${cuota.concepto}" (${formatGs(cuota.monto)}):`, cuota.factura || "001-001-0000");
       if (factura === null) return;
 
       const updatedCuotas = contrato.cuotas.map((q, i) =>
@@ -1005,8 +1230,90 @@ function bindEvents() {
   });
 
   document.getElementById("btnPrintQuote").addEventListener("click", () => window.print());
+  document.getElementById("chkAllMonths").addEventListener("change", renderMovimientos);
   document.getElementById("btnExportCsv").addEventListener("click", exportMovimientosCsv);
   document.getElementById("btnBackupJson").addEventListener("click", downloadJsonBackup);
+
+  // Calibrar saldo real desde KPI Dashboard
+  document.getElementById("btnAjustarSaldo").addEventListener("click", async () => {
+    const saldoActual = state.movimientos.reduce(
+      (s, m) => s + (m.tipo === "ingreso" ? Number(m.monto || 0) : -Number(m.monto || 0)),
+      0
+    );
+    const val = prompt(
+      `Ingresá el saldo REAL actual en banco/caja (Gs.) según tu extracto ueno bank o Excel.
+
+Saldo actual en el sistema: ${formatGs(saldoActual)}
+(Esto ajusta el Saldo Inicial sin afectar ventas ni IVA 10%):`,
+      String(Math.round(saldoActual))
+    );
+    if (val === null || val.trim() === "") return;
+    const num = Number(val.replaceAll(".", "").replaceAll(",", "").trim());
+    if (Number.isNaN(num)) {
+      alert("Número inválido.");
+      return;
+    }
+    try {
+      await setSaldoRealActual(num);
+      renderAll();
+    } catch (err) {
+      alert("Error al ajustar saldo: " + (err.message || err));
+    }
+  });
+
+  // Abrir modal de importación JSON
+  document.getElementById("btnImportJson").addEventListener("click", () => {
+    pendingImportPayload = null;
+    document.getElementById("formImport").reset();
+    document.getElementById("importPreviewBox").classList.add("hidden");
+    document.getElementById("importStatus").classList.add("hidden");
+    document.getElementById("btnConfirmImport").disabled = true;
+    openModal("modalImport");
+  });
+
+  document.getElementById("importFileInput").addEventListener("change", async e => {
+    const file = e.target.files?.[0];
+    const preview = document.getElementById("importPreviewBox");
+    const btn = document.getElementById("btnConfirmImport");
+    document.getElementById("importStatus").classList.add("hidden");
+    if (!file) {
+      pendingImportPayload = null;
+      preview.classList.add("hidden");
+      btn.disabled = true;
+      return;
+    }
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const mCount = Array.isArray(parsed.movimientos) ? parsed.movimientos.length : 0;
+      const cCount = Array.isArray(parsed.contratos) ? parsed.contratos.length : 0;
+      const jCount = Array.isArray(parsed.cajaChica) ? parsed.cajaChica.length : 0;
+      if (mCount + cCount + jCount === 0) {
+        throw new Error("El archivo no contiene movimientos, contratos ni cajaChica.");
+      }
+      pendingImportPayload = parsed;
+      const notaHtml = parsed.meta?.nota ? `<p style="font-size:0.8rem;color:#3d5439;"><em>${escapeHtml(parsed.meta.nota)}</em></p>` : "";
+      preview.innerHTML = `<p><strong>Archivo listo:</strong> ${mCount} movimientos • ${cCount} contratos • ${jCount} tickets de caja chica</p>${notaHtml}`;
+      preview.classList.remove("hidden");
+      btn.disabled = false;
+    } catch (err) {
+      pendingImportPayload = null;
+      preview.innerHTML = `<p style="color:var(--danger);"><strong>Archivo inválido:</strong> ${escapeHtml(err.message)}</p>`;
+      preview.classList.remove("hidden");
+      btn.disabled = true;
+    }
+  });
+
+  document.getElementById("formImport").addEventListener("submit", async e => {
+    e.preventDefault();
+    if (!pendingImportPayload) return;
+    const mode = document.querySelector('input[name="importMode"]:checked').value;
+    if (mode === "replace" && !confirm("¿Seguro que querés BORRAR todos los datos actuales en Firebase/navegador y reemplazarlos por el archivo?")) {
+      return;
+    }
+    const saldoStr = document.getElementById("importSaldoReal").value.trim();
+    await runJsonImport(pendingImportPayload, mode, saldoStr);
+  });
 
   // Login / Logout Firebase
   if (USE_CLOUD) {

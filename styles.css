@@ -527,3 +527,63 @@ h1, h2, h3, h4 {
   .grid-quote { display: block; }
   .quote-preview { box-shadow: none; border: none; padding: 0; }
 }
+
+
+/* IMPORTADOR Y AJUSTES V2 */
+.toggle-all-months {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--dark);
+  background: var(--bg-light);
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+.import-preview {
+  background: var(--green-light);
+  border: 1px solid #c3dcc0;
+  color: var(--green-dark);
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 0.86rem;
+  margin-bottom: 14px;
+}
+.import-preview p + p { margin-top: 6px; }
+.radio-stack { display: grid; gap: 8px; }
+.radio-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  background: #fcfdfb;
+}
+.radio-option input { width: auto; margin-top: 3px; }
+.radio-option strong { display: block; font-size: 0.86rem; color: var(--dark); }
+.radio-option small { display: block; font-size: 0.78rem; color: var(--text-light); }
+.import-status {
+  background: #fef3dc;
+  color: #7c4d00;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  margin-top: 10px;
+}
+.import-status.ok { background: #dff5e7; color: #1b6b38; }
+.import-status.err { background: #fde4e1; color: #a93226; }
+.cuota-note {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-light);
+  white-space: normal;
+  max-width: 280px;
+  margin-top: 2px;
+}
