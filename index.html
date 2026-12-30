@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ECOMAQ E.A.S. | Panel Financiero Administrativo</title>
+  <link rel="icon" type="image/jpeg" href="LOGO.jpg" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="styles.css" />
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+  <!-- PANTALLA DE LOGIN (SOLO MODO FIREBASE) -->
+  <div id="loginScreen" class="login-screen hidden">
+    <div class="login-card">
+      <img src="LOGO.jpg" alt="ECOMAQ E.A.S." class="login-logo" onerror="this.style.display='none'" />
+      <h1>ECOMAQ E.A.S.</h1>
+      <p class="login-subtitle">Acceso exclusivo para Administración</p>
+      <form id="loginForm">
+        <div class="form-group">
+          <label for="loginEmail">Correo electrónico</label>
+          <input type="email" id="loginEmail" required placeholder="admin@ecomaq.com.py" />
+        </div>
+        <div class="form-group">
+          <label for="loginPassword">Contraseña</label>
+          <input type="password" id="loginPassword" required placeholder="••••••••" />
+        </div>
+        <p id="loginError" class="error-text hidden"></p>
+        <button type="submit" class="btn btn-primary btn-block">
+          <i class="fa-solid fa-lock"></i> Ingresar al Sistema
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- APLICACIÓN PRINCIPAL -->
+  <div id="appShell" class="app-shell">
+
+    <!-- MENÚ LATERAL -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <img src="LOGO.jpg" alt="Logo ECOMAQ" onerror="this.style.display='none'" />
+        <div>
+          <strong>ECOMAQ</strong>
+          <small>GESTIÓN FINANCIERA</small>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-view="dashboard">
+          <i class="fa-solid fa-chart-line"></i> Dashboard
+        </button>
+        <button class="nav-item" data-view="movimientos">
+          <i class="fa-solid fa-money-bill-transfer"></i> Ingresos y Egresos
+        </button>
+        <button class="nav-item" data-view="cuotas">
+          <i class="fa-solid fa-file-invoice-dollar"></i> Facturación y Cuotas
+        </button>
+        <button class="nav-item" data-view="cajaChica">
+          <i class="fa-solid fa-wallet"></i> Caja Chica
+        </button>
+        <button class="nav-item" data-view="rentabilidad">
+          <i class="fa-solid fa-tractor"></i> Rentabilidad por Obra
+        </button>
+        <button class="nav-item" data-view="presupuestos">
+          <i class="fa-solid fa-file-pdf"></i> Presupuestos PDF
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div id="syncBadge" class="sync-badge local">
+          <i class="fa-solid fa-hard-drive"></i> <span>Modo Local</span>
+        </div>
+        <div class="sidebar-actions">
+          <button id="btnBackupJson" class="btn-ghost" title="Descargar respaldo JSON">
+            <i class="fa-solid fa-download"></i> Respaldo
+          </button>
+          <button id="btnLogout" class="btn-ghost hidden" title="Cerrar sesión">
+            <i class="fa-solid fa-right-from-bracket"></i> Salir
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CONTENIDO PRINCIPAL -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="mobileMenuBtn" class="icon-btn mobile-only" aria-label="Menú">
+            <i class="fa-solid fa-bars"></i>
+          </button>
+          <h2 id="viewTitle">Dashboard Financiero</h2>
+        </div>
+        <div class="topbar-right">
+          <label for="globalMonthFilter" class="sr-only">Mes</label>
+          <input type="month" id="globalMonthFilter" class="month-input" />
+          <button id="btnQuickAdd" class="btn btn-primary">
+            <i class="fa-solid fa-plus"></i> Nuevo Movimiento
+          </button>
+        </div>
+      </header>
+
+      <main class="main-content">
+
+        <!-- VISTA 1: DASHBOARD -->
+        <section id="view-dashboard" class="view active">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-icon green"><i class="fa-solid fa-landmark"></i></div>
+              <div>
+                <span class="kpi-label">Saldo Acumulado Total</span>
+                <strong id="kpiSaldoTotal" class="kpi-value">Gs. 0</strong>
+              </div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-icon emerald"><i class="fa-solid fa-arrow-trend-up"></i></div>
+              <div>
+                <span class="kpi-label">Ingresos del Mes</span>
+                <strong id="kpiIngresosMes" class="kpi-value">Gs. 0</strong>
+              </div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-icon brown"><i class="fa-solid fa-arrow-trend-down"></i></div>
+              <div>
+                <span class="kpi-label">Egresos del Mes</span>
+                <strong id="kpiEgresosMes" class="kpi-value">Gs. 0</strong>
+              </div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-icon gold"><i class="fa-solid fa-clock"></i></div>
+              <div>
+                <span class="kpi-label">Por Cobrar (Cuotas)</span>
+                <strong id="kpiPorCobrar" class="kpi-value">Gs. 0</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h3>Flujo Mensual (Últimos 6 meses)</h3>
+              </div>
+              <div class="chart-box">
+                <canvas id="cashflowChart"></canvas>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <h3>Egresos del Mes por Categoría</h3>
+              </div>
+              <div class="chart-box">
+                <canvas id="expenseChart"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h3><i class="fa-solid fa-bell text-gold"></i> Alertas de Cobro (Vencidas y Próximas)</h3>
+              </div>
+              <div id="dashboardAlerts" class="alert-list"></div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <h3>Resumen Fiscal IVA 10% (Mes Seleccionado)</h3>
+              </div>
+              <div id="ivaSummary" class="iva-summary"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA 2: LIBRO DE INGRESOS Y EGRESOS -->
+        <section id="view-movimientos" class="view">
+          <div class="card">
+            <div class="card-header wrap">
+              <h3>Libro de Ingresos y Egresos</h3>
+              <div class="toolbar">
+                <select id="filterTipo">
+                  <option value="todos">Todos los tipos</option>
+                  <option value="ingreso">Solo Ingresos</option>
+                  <option value="egreso">Solo Egresos</option>
+                </select>
+                <select id="filterCategoria">
+                  <option value="todas">Todas las categorías</option>
+                  <option value="Limpieza de Loteamiento">Limpieza de Loteamiento</option>
+                  <option value="Apertura / Obra Vial">Apertura / Obra Vial</option>
+                  <option value="Empedrado">Empedrado</option>
+                  <option value="Combustible">Combustible</option>
+                  <option value="Maquinaria y Repuestos">Maquinaria y Repuestos</option>
+                  <option value="Jornales y Salarios">Jornales y Salarios</option>
+                  <option value="Materiales de Obra">Materiales de Obra</option>
+                  <option value="Reembolso Caja Chica">Reembolso Caja Chica</option>
+                  <option value="Gastos Administrativos">Gastos Administrativos</option>
+                </select>
+                <input type="search" id="filterSearch" placeholder="Buscar cliente, obra o factura..." />
+                <button id="btnExportCsv" class="btn btn-outline-dark">
+                  <i class="fa-solid fa-file-excel"></i> Exportar CSV
+                </button>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th>Factura Nº</th>
+                    <th>Cliente / Proveedor</th>
+                    <th>Obra / Loteo</th>
+                    <th>Concepto</th>
+                    <th>Medio</th>
+                    <th class="num">Crédito (+)</th>
+                    <th class="num">Débito (-)</th>
+                    <th class="num">IVA 10%</th>
+                    <th class="num">Acción</th>
+                  </tr>
+                </thead>
+                <tbody id="movimientosTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA 3: FACTURACIÓN Y PLAN DE CUOTAS -->
+        <section id="view-cuotas" class="view">
+          <div class="card">
+            <div class="card-header wrap">
+              <h3>Contratos, Anticipos y Cuotas por Cobrar</h3>
+              <button id="btnNewContrato" class="btn btn-primary">
+                <i class="fa-solid fa-plus"></i> Nuevo Contrato / Plan de Cuotas
+              </button>
+            </div>
+            <div id="contratosContainer" class="contracts-grid"></div>
+          </div>
+        </section>
+
+        <!-- VISTA 4: CAJA CHICA -->
+        <section id="view-cajaChica" class="view">
+          <div class="card">
+            <div class="card-header wrap">
+              <h3>Rendiciones de Caja Chica</h3>
+              <div class="toolbar">
+                <select id="filterResponsableCaja">
+                  <option value="todos">Todos los responsables</option>
+                  <option value="Antonio">Antonio</option>
+                  <option value="José">José</option>
+                  <option value="Administración">Administración</option>
+                </select>
+                <button id="btnNewCajaItem" class="btn btn-primary">
+                  <i class="fa-solid fa-plus"></i> Cargar Ticket
+                </button>
+                <button id="btnReembolsarCaja" class="btn btn-gold">
+                  <i class="fa-solid fa-check-double"></i> Cerrar y Reembolsar Pendientes
+                </button>
+              </div>
+            </div>
+            <div id="cajaChicaResumen" class="mini-stats"></div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th>Responsable</th>
+                    <th>Factura Nº</th>
+                    <th>Obra / Destino</th>
+                    <th>Detalle</th>
+                    <th class="num">Monto</th>
+                    <th>Estado</th>
+                    <th class="num">Acción</th>
+                  </tr>
+                </thead>
+                <tbody id="cajaChicaTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA 5: RENTABILIDAD POR OBRA -->
+        <section id="view-rentabilidad" class="view">
+          <div class="card">
+            <div class="card-header">
+              <h3>Rentabilidad Neta por Obra / Loteamiento</h3>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Obra / Loteamiento</th>
+                    <th class="num">Ingresos Cobrados</th>
+                    <th class="num">Pendiente de Cobro</th>
+                    <th class="num">Egresos Directos</th>
+                    <th class="num">Resultado Neto</th>
+                    <th class="num">Margen %</th>
+                  </tr>
+                </thead>
+                <tbody id="rentabilidadTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA 6: PRESUPUESTOS PDF -->
+        <section id="view-presupuestos" class="view">
+          <div class="grid-quote">
+            <div class="card no-print">
+              <div class="card-header">
+                <h3>Generador de Presupuestos</h3>
+              </div>
+              <form id="quoteForm">
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="qNumero">Presupuesto Nº</label>
+                    <input type="text" id="qNumero" value="00037" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="qFecha">Fecha</label>
+                    <input type="date" id="qFecha" required />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="qCliente">Señores (Cliente)</label>
+                    <input type="text" id="qCliente" placeholder="Ej.: Focaris S.A. / NISA" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="qRuc">RUC Cliente</label>
+                    <input type="text" id="qRuc" placeholder="Ej.: 80106439-2" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="qReferencia">Propiedad / Ciudad / Padrón</label>
+                  <input type="text" id="qReferencia" placeholder="Ej.: Propiedad 14 Has en Altos - Padrón Nº 3589" required />
+                </div>
+
+                <div class="quote-items-header">
+                  <strong>Ítems del Presupuesto</strong>
+                  <button type="button" id="btnAddQuoteRow" class="btn btn-outline-dark btn-sm">
+                    <i class="fa-solid fa-plus"></i> Agregar Ítem
+                  </button>
+                </div>
+                <div id="quoteItemsInputs"></div>
+
+                <div class="form-group">
+                  <label for="qFormaPago">Forma de Pago</label>
+                  <textarea id="qFormaPago" rows="3">Entrega al iniciar los trabajos: 50%
+A la finalización del trabajo, previa conformidad del cliente: 50%</textarea>
+                </div>
+
+                <div class="form-actions">
+                  <button type="button" id="btnPrintQuote" class="btn btn-primary">
+                    <i class="fa-solid fa-print"></i> Imprimir / Guardar PDF
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <!-- VISTA PREVIA IMPRIMIBLE -->
+            <div class="card quote-preview" id="quotePreviewArea">
+              <div class="qp-header">
+                <div class="qp-brand">
+                  <img src="LOGO.jpg" alt="ECOMAQ E.A.S." onerror="this.style.display='none'" />
+                  <div>
+                    <h2>ECOMAQ E.A.S.</h2>
+                    <p>RUC: 80144110-2 | Luque - Laurelty, Paraguay</p>
+                    <p>Tel.: 0992 272 568</p>
+                  </div>
+                </div>
+                <div class="qp-meta">
+                  <span class="qp-badge">PRESUPUESTO Nº <span id="prevNumero">00037</span></span>
+                  <p>Fecha: <strong id="prevFecha">-</strong></p>
+                </div>
+              </div>
+
+              <div class="qp-client">
+                <p><strong>Señores:</strong> <span id="prevCliente">-</span></p>
+                <p><strong>RUC:</strong> <span id="prevRuc">-</span></p>
+                <p><strong>Referencia:</strong> <span id="prevReferencia">-</span></p>
+              </div>
+
+              <table class="qp-table">
+                <thead>
+                  <tr>
+                    <th>Nº</th>
+                    <th>Descripción</th>
+                    <th>Cant.</th>
+                    <th class="num">Precio Unit.</th>
+                    <th class="num">Precio Total</th>
+                  </tr>
+                </thead>
+                <tbody id="prevItemsBody"></tbody>
+                <tfoot>
+                  <tr>
+                    <td colspan="4" class="num"><strong>TOTAL IVA INCLUIDO (Gs.)</strong></td>
+                    <td class="num"><strong id="prevTotal">0</strong></td>
+                  </tr>
+                </tfoot>
+              </table>
+
+              <p class="qp-letras"><strong>Son Guaraníes:</strong> <span id="prevLetras">Cero.</span></p>
+
+              <div class="qp-payment">
+                <h4>FORMA DE PAGO</h4>
+                <p id="prevFormaPago"></p>
+                <p class="qp-clause">
+                  <em>Obs.: Una vez aceptado y firmado por el cliente, este presupuesto actúa como contrato de trabajo.</em>
+                </p>
+              </div>
+
+              <div class="qp-signatures">
+                <div><span>Conformidad del Cliente</span></div>
+                <div><span>ECOMAQ E.A.S.</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL: NUEVO MOVIMIENTO -->
+  <div id="modalMovimiento" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Registrar Movimiento</h3>
+        <button class="icon-btn close-modal" data-close="modalMovimiento">&times;</button>
+      </div>
+      <form id="formMovimiento">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="mTipo">Tipo</label>
+            <select id="mTipo" required>
+              <option value="ingreso">Ingreso (Crédito)</option>
+              <option value="egreso">Egreso (Débito)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="mFecha">Fecha</label>
+            <input type="date" id="mFecha" required />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="mFactura">Factura / Comprobante Nº</label>
+            <input type="text" id="mFactura" placeholder="001-001-0000310" />
+          </div>
+          <div class="form-group">
+            <label for="mMedio">Medio de Pago</label>
+            <select id="mMedio">
+              <option value="Transferencia ueno bank">Transferencia ueno bank</option>
+              <option value="Efectivo">Efectivo</option>
+              <option value="Cheque">Cheque</option>
+              <option value="Otro Banco">Otro Banco</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="mTercero">Cliente / Proveedor / Personal</label>
+            <input type="text" id="mTercero" required placeholder="Ej.: NISA, PPI, FOCARIS, Estación de servicio..." />
+          </div>
+          <div class="form-group">
+            <label for="mCategoria">Categoría</label>
+            <select id="mCategoria" required>
+              <option value="Limpieza de Loteamiento">Limpieza de Loteamiento</option>
+              <option value="Apertura / Obra Vial">Apertura / Obra Vial</option>
+              <option value="Empedrado">Empedrado</option>
+              <option value="Combustible">Combustible</option>
+              <option value="Maquinaria y Repuestos">Maquinaria y Repuestos</option>
+              <option value="Jornales y Salarios">Jornales y Salarios</option>
+              <option value="Materiales de Obra">Materiales de Obra</option>
+              <option value="Reembolso Caja Chica">Reembolso Caja Chica</option>
+              <option value="Gastos Administrativos">Gastos Administrativos</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="mObra">Obra / Loteamiento (para rentabilidad)</label>
+            <input type="text" id="mObra" placeholder="Ej.: Apertura Altos 14 Has" />
+          </div>
+          <div class="form-group">
+            <label for="mMonto">Monto Total IVA incluido (Gs.)</label>
+            <input type="number" id="mMonto" min="1" step="1" required placeholder="1500000" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="mConcepto">Concepto / Detalle</label>
+          <input type="text" id="mConcepto" required placeholder="Ej.: Limpieza de calles con rotativa" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-dark close-modal" data-close="modalMovimiento">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Movimiento</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: NUEVO CONTRATO / PLAN DE CUOTAS -->
+  <div id="modalContrato" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Nuevo Contrato / Plan de Cobro</h3>
+        <button class="icon-btn close-modal" data-close="modalContrato">&times;</button>
+      </div>
+      <form id="formContrato">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="cCliente">Cliente</label>
+            <input type="text" id="cCliente" required placeholder="Ej.: PPI / FOCARIS / NISA" />
+          </div>
+          <div class="form-group">
+            <label for="cObra">Nombre de la Obra / Loteamiento</label>
+            <input type="text" id="cObra" required placeholder="Ej.: Apertura Altos 14 Has" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="cMontoTotal">Monto Total del Contrato (Gs.)</label>
+            <input type="number" id="cMontoTotal" min="1" required placeholder="100000000" />
+          </div>
+          <div class="form-group">
+            <label for="cAnticipoPct">% de Anticipo</label>
+            <input type="number" id="cAnticipoPct" min="0" max="100" value="50" required />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="cCuotas">Cantidad de Cuotas (para el saldo)</label>
+            <input type="number" id="cCuotas" min="1" max="24" value="4" required />
+          </div>
+          <div class="form-group">
+            <label for="cFechaInicio">Fecha Inicio / Anticipo</label>
+            <input type="date" id="cFechaInicio" required />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-dark close-modal" data-close="modalContrato">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Generar Plan de Cuotas</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: TICKET DE CAJA CHICA -->
+  <div id="modalCaja" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Cargar Gasto de Caja Chica</h3>
+        <button class="icon-btn close-modal" data-close="modalCaja">&times;</button>
+      </div>
+      <form id="formCaja">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="cjFecha">Fecha</label>
+            <input type="date" id="cjFecha" required />
+          </div>
+          <div class="form-group">
+            <label for="cjResponsable">Responsable</label>
+            <select id="cjResponsable" required>
+              <option value="Antonio">Antonio</option>
+              <option value="José">José</option>
+              <option value="Administración">Administración</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="cjFactura">Factura Nº</label>
+            <input type="text" id="cjFactura" placeholder="001-002-0004565" />
+          </div>
+          <div class="form-group">
+            <label for="cjMonto">Monto (Gs.)</label>
+            <input type="number" id="cjMonto" min="1" required placeholder="150000" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="cjObra">Obra / Loteamiento</label>
+            <input type="text" id="cjObra" placeholder="Ej.: Limpieza Cordillera" />
+          </div>
+          <div class="form-group">
+            <label for="cjDetalle">Detalle (Combustible, aceite, cuchilla...)</label>
+            <input type="text" id="cjDetalle" required placeholder="Combustible móvil y desmalezadora" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-dark close-modal" data-close="modalCaja">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Ticket</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
